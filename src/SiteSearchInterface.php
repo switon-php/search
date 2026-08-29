@@ -11,7 +11,6 @@ use Switon\Core\Attribute\AiEntry;
  *
  * @see \Switon\Search\SitesInterface::get() Resolve a site by ID
  * @see \Switon\Search\SiteExtractorInterface::extract() Map response rows
- *
  * @see \Switon\Search\SiteSearch
  */
 #[AiEntry('site-search', 'site-query')]
