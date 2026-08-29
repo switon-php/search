@@ -5,10 +5,22 @@ declare(strict_types=1);
 namespace Switon\Search;
 
 use Switon\Ai\PromptVariablesInterface;
+use Switon\Core\Attribute\AiEntry;
 
 /**
- * Site registry consumed by the `site_search` / `site_list` tools.
+ * One registry supplies the site_search schema, site_list and prompt variables.
+ *
+ * Road-signs:
+ * - package site directories: SiteDiscoveryInterface
+ * - site IDs and pagination: SiteListTool
+ * - query execution: SiteSearchInterface / SiteSearchTool
+ * - response mapping: SiteExtractorInterface
+ *
+ * @see \Switon\Search\SiteDiscoveryInterface
+ * @see \Switon\Search\SiteSearchInterface
+ * @see \Switon\Search\SiteExtractorInterface
  */
+#[AiEntry('site', 'sites', 'site-catalog')]
 interface SitesInterface extends PromptVariablesInterface
 {
     /**

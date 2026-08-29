@@ -2,14 +2,13 @@
 
 [![Search CI](https://img.shields.io/github/actions/workflow/status/switon-php/search/ci.yml?branch=main&label=Search%20CI)](https://github.com/switon-php/search/actions/workflows/ci.yml) [![PHP 8.3+](https://img.shields.io/badge/PHP-8.3%2B-777BB4)](https://www.php.net/)
 
-Open-web lookup and curated per-site search for agents. Four tools: `web_search`, `web_fetch`, `site_search`, and `site_list`.
+Search across engines when you need sources. When you already know the right API or website, describe its request and results in YAML and let the same agent query it by name.
 
 ## Highlights
 
-- **Open web:** `web_search` queries Baidu, Google, Bing, and Zhihu, then dedupes.
-- **Page fetch:** `web_fetch` returns readable text, or the raw body.
-- **Curated sites:** one `site_search` wire over a registry of site files.
-- **Catalog:** `site_list` returns id, label, and whether a site paginates.
+- Interleave results from different engines and remove duplicate URLs.
+- Restrict an open-web query to a host and its subdomains, then fetch a selected page as Markdown.
+- Add a site by mapping JSON fields or HTML elements to search results. The agent can discover its ID and pagination support.
 
 ## Installation
 
@@ -19,17 +18,21 @@ composer require switon/search
 
 ## Quick Start
 
-The package registers the four tools. An agent profile lists the ids it may call:
+For a profile that only needs the curated catalog, enable these tools.
 
 ```yaml
 tools:
-  - web_search
-  - web_fetch
-  - site_search
   - site_list
+  - site_search
 ```
 
-Docs: https://github.com/switon-php/search/blob/main/docs/README.md
+Call `site_list` with no arguments. The built-in `github` entry identifies GitHub repository search and reports `pagination: false`. Pass that ID to `site_search` with `{"site":"github","query":"php"}`. This site uses curl and needs no browser.
+
+## Documentation
+
+- [Guide](docs/README.md) — Which tools and fetcher does my agent need?
+- [Design](docs/design.md) — Why do engine failures and site errors behave differently?
+- [FAQ](docs/faq.md) — Why are results missing or links filtered out?
 
 ## License
 

@@ -40,7 +40,7 @@ foreach ($registry->all() as $id => $site) {
     try {
         $returned = $search->search($site, $keyword, 5, static fn (): bool => false, 1);
     } catch (Throwable $e) {
-        printf("%-16s THROW   %s\n", $id, substr($e->getMessage(), 0, 90));
+        printf("%-16s THROW   %s\n", $id, $e->getMessage());
         $tally['throw'] = ($tally['throw'] ?? 0) + 1;
         continue;
     }

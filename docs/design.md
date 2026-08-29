@@ -1,61 +1,36 @@
 # Design Rationale {#design-rationale}
-`switon/search` keeps agent lookup on four tools and one site registry.
+
+Finding a source and querying a known source pose different problems. An open-web search should keep useful hits when an engine fails. A request to a specific catalog should tell the caller when that source requires authentication.
 
 ## See also {#see-also}
 
-- [Search Package](README.md) — usage, site files, and the public tools
-- [FAQ](faq.md#search-faq) — common questions and troubleshooting
+- [Guide](README.md#tools) — Choose a tool and define a site.
+- [FAQ](faq.md#troubleshooting) — Diagnose missing results and authentication.
 
----
+## Why separate search from reading? {#core-problem}
 
-## Core Problem {#core-problem}
+A model can compare titles, snippets and source URLs before spending context on entire pages. A profile can grant lookup alone or also expose `web_fetch`. Registering a tool makes it available for selection. The profile decides what the agent sees.
 
-Agents look things up in two ways, and each way drifts on its own.
+## Why interleave engines? {#ordering}
 
-- One profile hard-codes a site client.
-- Another scrapes a search page and treats a challenge page as a result.
-- A desk adds a site by shipping code instead of a file.
-- The same public page comes back under a different URL from each engine.
+A single engine could fill the entire result budget. Switon takes one candidate per engine per round, preserving local order. When two URLs share a normalized key, the first hit supplies the title, snippet and engine. The key ignores common tracking parameters and keeps repeated query values. There is no cross-engine relevance score.
 
-The framework needs one lookup boundary that stays the same for open web and for a curated site.
+A search about CAPTCHA integration can contain the same words as a verification page. The filter looks for a challenge title or markup before discarding the page.
 
-## Primary Goal {#primary-goal}
+A host restriction applies before the merge. Checking the returned hostname avoids unrelated hits when an engine ignores `site:`. This sacrifices some coverage because the merger does not follow redirects to discover their destinations.
 
-`switon/search` standardizes the four tools first, then describes a curated site as data.
+## Why describe a site in YAML? {#core-choice}
 
-- **Benefit:** a profile grants ids, not clients.
-- **Benefit:** a new site is a YAML file in the registry.
-- **Cost:** open-web engines stay code. A site file does not replace Baidu, Google, Bing, or Zhihu.
+An API may rename a title field or use different URL templates for questions and articles. A site definition can express those differences with ordered alternatives and a `by` mapping. The agent keeps calling `site_search` with the same ID. Package defaults, app overrides and user overrides all feed the same catalog.
 
-## Core Choice {#core-choice}
+Use a site file when a request template and response mapping are enough. Open-web engines retain their own parsers for engine-specific markup and redirects. The HTML selector subset targets common result lists.
 
-Open web and curated sites stay separate wires.
+## Which layer decodes the page? {#encoding}
 
-- **`web_search`** runs the four engines in order and dedupes normalized URLs.
-- **`web_fetch`** turns one URL into readable text.
-- **`site_search`** loads one `Switon\Search\Site` and asks `Switon\Search\SiteExtractorInterface` to map the response.
-- **`site_list`** reads the same `Switon\Search\SitesInterface` registry the `site` enum uses.
+A browser can return UTF-8 text alongside the original server headers. Reapplying the declared charset can corrupt that text. The reader keeps valid UTF-8 from CDP and Playwright and uses charset hints for undecoded input. HTML examples inside JSON cannot set the document encoding.
 
-A failed open-web engine is omitted, and `web_search` returns no hits when every engine fails. `site_search` throws on an empty query, an unknown id, or a transport failure. A non-200 site response is an empty result with `status`, not a throw.
+## What happens when a source fails? {#trade-off}
 
-`SiteDiscovery` registers `extra.switon.sites` through `Sites::set()`. This package ships its site files that way. `Sites::reload()` then overlays app and user paths on the same id.
+Open-web engines run sequentially. A failure while building a request, fetching a page or parsing results leaves other engines available. An explicit cancellation stops the search. Sequential calls keep ordering predictable but a slow engine can delay the rest.
 
-## Trade-Off {#trade-off}
-
-The package does not collapse the same page across engines, and it does not post-filter hosts that ignored `site:`.
-
-- **Benefit:** each engine's URL is returned as that engine published it.
-- **Benefit:** a site file can keep rows the open-web engine drops, as `zhihu` does for people.
-- **Cost:** dedupe will not merge a Baidu redirect with the Google URL for the same article.
-
-## Deliberate Simplicity {#deliberate-simplicity}
-
-Curated search is one wire, not one tool per site.
-
-- **The registry** is the list of ids.
-- **Package defaults** come from `extra.switon.sites` directories, loaded before built-in, app, and user paths.
-- **The site file** is the request and the mapping.
-- **The extractor** applies that mapping to one document.
-- **Pagination** is `size` on the file, checked when `page` is greater than 1.
-
-That keeps a desk on a YAML file and leaves engine-specific HTML in the four open-web engines.
+A curated site has no substitute. A non-200 response carries `status` and an empty `results` list. A transport failure raises an exception. A successful response with no usable rows is a separate outcome, so the agent can distinguish a mapping problem from an HTTP error.

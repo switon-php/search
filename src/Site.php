@@ -8,7 +8,12 @@ use function array_is_list;
 use function array_values;
 use function is_array;
 
-/** One site file. An empty `response` does not clean the document. Unknown keys are ignored. */
+/**
+ * One registered site and its response mapping.
+ *
+ * {@see SiteExtractorInterface::extract()} requires a non-empty response map.
+ * Omitting item keeps JSON rows intact or returns each HTML match as a title.
+ */
 class Site
 {
     /**

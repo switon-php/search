@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Switon\Search\Web;
 
+use Switon\Core\Attribute\AiEntry;
+
 /** One search engine. `buildUrl()` then `parse()` on the fetched body. */
+#[AiEntry('search-engine', 'search-provider')]
 interface EngineInterface
 {
     /** Whether this engine accepts `site:host` on the query. */
