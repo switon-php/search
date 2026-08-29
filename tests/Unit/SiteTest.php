@@ -71,6 +71,44 @@ YML, 'sample');
         $this->make(SiteExtractor::class)->extract($site, '<html></html>', 'https://example.com/search?q=php');
     }
 
+    public function testLargeIdsRemainExactInUrlTemplates(): void
+    {
+        $site = $this->compile(<<<'YML'
+id: large-ids
+response:
+  kind: json
+  each: items
+  item:
+    url: https://example.com/item/{id}
+YML);
+
+        $this->assertExtract($site, '{"items":[{"id":123456789012345678901}]}', 'https://example.com/', [
+            ['url' => 'https://example.com/item/123456789012345678901'],
+        ]);
+    }
+
+    public function testBlankTextAfterCleanupTriesTheNextAlternative(): void
+    {
+        $site = $this->compile(<<<'YML'
+id: fallback
+response:
+  kind: json
+  each: items
+  item:
+    title:
+      - name
+      - backup
+YML);
+
+        $this->assertExtract($site, <<<'JSON'
+{"items":[{"name":"   ","backup":"First"},{"name":"<b></b>","backup":"Second"},{"name":"&nbsp;"},{"name":"0"}]}
+JSON, 'https://example.com/', [
+            ['title' => 'First'],
+            ['title' => 'Second'],
+            ['title' => '0'],
+        ]);
+    }
+
     public function testHtmlKeepsARowWhenOnlyTheTitleHits(): void
     {
         $site = $this->compile(<<<'YML'
@@ -638,6 +676,25 @@ JSON, 'https://example.com/search?q=php', [
         ]);
     }
 
+    public function testMissingHostFallsBackToTheNextUrlField(): void
+    {
+        $site = $this->compile(<<<'YML'
+id: missing-host
+response:
+  kind: json
+  each: rows
+  item:
+    url: [primary, fallback]
+YML);
+        $this->assertExtract($site, <<<'JSON'
+{"rows":[{"primary":"https://","fallback":"/a"},{"primary":"http:","fallback":"/b"},{"primary":"//","fallback":"//cdn.example.com/c"}]}
+JSON, 'https://example.com/search', [
+            ['url' => 'https://example.com/a'],
+            ['url' => 'https://example.com/b'],
+            ['url' => 'https://cdn.example.com/c'],
+        ]);
+    }
+
     /** A query-only relative link replaces the query and keeps the path. */
     public function testQueryOnlyRelativeKeepsTheDocumentPath(): void
     {
@@ -839,13 +896,13 @@ JSON, 'https://clawhub.ai/api/v1/search?q=kubernetes', [
         return Site::of($meta, $match[1]);
     }
 
-    /** @param list<array<string, string>> $expected */
+    /** @param list<array<array-key, mixed>> $expected */
     protected function assertHits(string $id, string $document, string $documentUrl, array $expected): void
     {
         $this->assertExtract($this->sites()[$id], $document, $documentUrl, $expected);
     }
 
-    /** @param list<array<string, string>> $expected */
+    /** @param list<array<array-key, mixed>> $expected */
     protected function assertExtract(Site $site, string $document, string $documentUrl, array $expected): void
     {
         $hits = $this->make(SiteExtractor::class)->extract($site, $document, $documentUrl);

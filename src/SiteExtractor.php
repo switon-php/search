@@ -28,7 +28,7 @@ class SiteExtractor implements SiteExtractorInterface
     #[Autowired] protected CssToXPath $css;
 
     /**
-     * @return list<array<string, string>>
+     * @return list<array<array-key, mixed>>
      */
     public function extract(Site $site, string $document, string $documentUrl): array
     {
@@ -44,7 +44,7 @@ class SiteExtractor implements SiteExtractorInterface
     }
 
     /**
-     * @return list<array<string, string>>
+     * @return list<array<array-key, mixed>>
      */
     protected function jsonHits(Site $site, string $document, string $documentUrl): array
     {
@@ -83,7 +83,7 @@ class SiteExtractor implements SiteExtractorInterface
         }
 
         try {
-            return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+            return json_decode($body, true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (JsonException $e) {
             Exception::raise('Site {id} JSON document is invalid: {message}', [
                 'id' => $site->id,
@@ -93,7 +93,7 @@ class SiteExtractor implements SiteExtractorInterface
     }
 
     /**
-     * @return list<array<string, string>>
+     * @return list<array<array-key, mixed>>
      */
     protected function htmlHits(Site $site, string $document, string $documentUrl): array
     {
@@ -186,7 +186,10 @@ class SiteExtractor implements SiteExtractorInterface
                 return (bool) ($spec['https'] ?? false) ? $this->secure($value) : $value;
             }
 
-            return $this->text($value);
+            $text = $this->text($value);
+            if ($text !== '') {
+                return $text;
+            }
         }
 
         return null;
@@ -332,7 +335,9 @@ class SiteExtractor implements SiteExtractorInterface
         if (preg_match('#^([a-z][a-z0-9+.-]*):#i', $value, $scheme) === 1) {
             $name = strtolower($scheme[1]);
 
-            return $name === 'http' || $name === 'https' ? $value : null;
+            return ($name === 'http' || $name === 'https') && is_string(parse_url($value, PHP_URL_HOST))
+                ? $value
+                : null;
         }
 
         return $this->resolve($value, $documentUrl);
@@ -350,7 +355,7 @@ class SiteExtractor implements SiteExtractorInterface
             $origin .= ':' . $parts['port'];
         }
         if (str_starts_with($url, '//')) {
-            return $parts['scheme'] . ':' . $url;
+            return is_string(parse_url($url, PHP_URL_HOST)) ? $parts['scheme'] . ':' . $url : null;
         }
         if (str_starts_with($url, '?')) {
             $path = is_string($parts['path'] ?? null) && $parts['path'] !== '' ? $parts['path'] : '/';
