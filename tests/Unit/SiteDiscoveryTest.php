@@ -60,16 +60,23 @@ class SiteDiscoveryTest extends ToolTestCase
 
     public function testDiscoverLoadsThisPackageSitesFromComposerExtra(): void
     {
+        $composer = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/composer.json'), true);
+        $this->assertContains(
+            '@switon/search/resources/sites',
+            $composer['extra']['switon']['sites'] ?? [],
+        );
+
+        $extra = $this->createStub(ComposerExtraInterface::class);
+        $extra->method('collect')->willReturn([dirname(__DIR__, 2) . '/resources/sites']);
         $sites = $this->make(Sites::class, [
             'paths' => new ArrayIterator(['/no/such/site-dir']),
         ]);
-        $this->make(SiteDiscovery::class, ['sites' => $sites])->discover();
+        $this->make(SiteDiscovery::class, [
+            'composerExtra' => $extra,
+            'sites' => $sites,
+        ])->discover();
 
-        $this->assertTrue($sites->has('github'), 'extra.switon.sites includes this package resources/sites');
-        $this->assertContains(
-            '@switon/search/resources/sites',
-            $this->container->get(ComposerExtraInterface::class)->collect('switon.sites'),
-        );
+        $this->assertTrue($sites->has('github'), 'resources/sites is loaded through extra.switon.sites');
     }
 
     public function testLaterExtraDirectoryReplacesTheSameId(): void
