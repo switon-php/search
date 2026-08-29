@@ -13,12 +13,13 @@ use Switon\Search\SiteSearchInterface;
 use Switon\Search\SitesInterface;
 use Switon\Tooling\AbstractTool;
 
-use function array_keys;
+use function array_column;
 use function is_array;
 use function is_int;
 use function is_string;
+use function max;
 
-/** Tool `site_search`. `page` greater than 1 is rejected when the site has no `size`. */
+/** Tool `site_search`. `page` greater than 1 is rejected unless the site declares a positive `size`. */
 class SiteSearchTool extends AbstractTool
 {
     #[Autowired] protected SitesInterface $sites;
@@ -41,7 +42,7 @@ class SiteSearchTool extends AbstractTool
                 'site' => [
                     'type' => 'string',
                     'description' => 'Site id (enum = registry).',
-                    'enum' => array_keys($this->sites->all()),
+                    'enum' => array_column($this->sites->all(), 'id'),
                 ],
                 'query' => [
                     'type' => 'string',
@@ -60,8 +61,8 @@ class SiteSearchTool extends AbstractTool
     {
         $siteId = $arguments['site'];
         $site = $this->sites->get($siteId);
-        $page = $arguments['page'] ?? 1;
-        if ($page > 1 && $site->size === 0) {
+        $page = max(1, $arguments['page'] ?? 1);
+        if ($page > 1 && $site->size <= 0) {
             Exception::raise('Site "{id}" does not support pagination.', ['id' => $siteId]);
         }
 
@@ -99,7 +100,7 @@ class SiteSearchTool extends AbstractTool
         if ($status !== null) {
             $payload['status'] = $status;
         }
-        if ($status === 401) {
+        if ($status === 401 && $engine !== 'curl') {
             $where = $engine !== null ? ' in ' . $engine : '';
             $payload['warning'] = 'Sign-in required (401)' . $where . '. Ask the user to log in there, then retry this search.';
         } elseif ($status === null && $results === []) {

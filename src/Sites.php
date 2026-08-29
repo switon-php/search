@@ -33,7 +33,7 @@ class Sites implements SitesInterface
         '~/.switon/sites',
     ];
 
-    /** @var array<string, Site> Registered sites, keyed by id. Filled by `load()`. */
+    /** @var array<string, Site> Registered sites, keyed by id. Populated by {@see set()} and {@see reload()}. */
     protected array $sites = [];
 
     /**
@@ -57,15 +57,16 @@ class Sites implements SitesInterface
         }
     }
 
+    /** @return array{sites: list<array{id: string, label: string}>} Sorted by site ID for prompt rendering. */
     public function variables(AgentInterface $agent): array
     {
         $sites = $this->sites;
         ksort($sites, SORT_STRING);
 
         $rows = [];
-        foreach ($sites as $id => $site) {
+        foreach ($sites as $site) {
             $rows[] = [
-                'id' => $id,
+                'id' => $site->id,
                 'label' => $site->description,
             ];
         }

@@ -40,9 +40,9 @@ class SiteListTool extends AbstractTool
         ksort($sites, SORT_STRING);
 
         $rows = [];
-        foreach ($sites as $id => $site) {
+        foreach ($sites as $site) {
             $rows[] = [
-                'id' => $id,
+                'id' => $site->id,
                 'label' => $site->description,
                 'pagination' => $site->size > 0,
             ];

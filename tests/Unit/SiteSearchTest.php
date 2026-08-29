@@ -176,6 +176,28 @@ class SiteSearchTest extends ToolTestCase
         $this->assertSame(0, $sites->get('github')->size, 'no page size disables `page`');
     }
 
+    public function testNumericSiteIdStaysAStringAcrossPromptListAndBinding(): void
+    {
+        $sites = $this->container->get(SitesInterface::class);
+        $sites->set(new \Switon\Search\Site(id: '123'));
+        $rows = $this->callTool($this->make(SiteListTool::class), 'site_list');
+        $prompt = $sites->variables($this->createStub(AgentInterface::class));
+        $schema = $this->make(SiteSearchTool::class)->schema('site_search');
+
+        $this->assertContains('123', array_column($rows, 'id'));
+        $this->assertContains('123', array_column($prompt['sites'], 'id'));
+        $args = (new \Switon\Tooling\ArgumentBinder())->bind($schema, ['site' => '123', 'query' => 'php']);
+        $this->assertSame('123', $args['site']);
+    }
+
+    public function testNegativeSiteSizeDisablesPagination(): void
+    {
+        $this->container->get(SitesInterface::class)->set(new \Switon\Search\Site(id: 'demo', size: -1));
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('does not support pagination');
+        $this->callTool($this->make(SiteSearchTool::class), 'site_search', ['site' => 'demo', 'query' => 'x', 'page' => 2]);
+    }
+
     public function testSiteSearchSchemaExposesRegistryEnum(): void
     {
         $tool = $this->make(SiteSearchTool::class);
@@ -215,6 +237,23 @@ class SiteSearchTest extends ToolTestCase
         $this->assertSame('节后', $payload['query']);
         $this->assertSame(2, $payload['page']);
         $this->assertSame('zhihu', $stub->lastSite);
+    }
+
+    public function testSiteSearchReportsTheFirstPageForANonPositivePage(): void
+    {
+        $stub = $this->createMock(SiteSearchInterface::class);
+        $stub->expects($this->once())->method('search')
+            ->with($this->anything(), 'php', $this->anything(), $this->anything(), 1)
+            ->willReturn([]);
+        $this->container->set(SiteSearchInterface::class, $stub);
+
+        $payload = $this->callTool(
+            $this->make(SiteSearchTool::class),
+            'site_search',
+            ['site' => 'github', 'query' => 'php', 'page' => -1],
+        );
+
+        $this->assertSame(1, $payload['page']);
     }
 
     public function testSiteSearchRejectsUnknownSite(): void
@@ -259,6 +298,24 @@ class SiteSearchTest extends ToolTestCase
 
         $this->assertSame(403, $payload['status']);
         $this->assertSame([], $payload['results']);
+        $this->assertArrayNotHasKey('warning', $payload);
+    }
+
+    public function testSiteSearchCurl401ReportsStatusWithoutLoginAdvice(): void
+    {
+        $stub = new StubSiteSearch();
+        $stub->status = 401;
+        $stub->engine = 'curl';
+        $this->container->set(SiteSearchInterface::class, $stub);
+
+        $payload = $this->callTool(
+            $this->make(SiteSearchTool::class),
+            'site_search',
+            ['site' => 'github-code', 'query' => 'php'],
+        );
+
+        $this->assertSame(401, $payload['status']);
+        $this->assertSame('curl', $payload['engine']);
         $this->assertArrayNotHasKey('warning', $payload);
     }
 
