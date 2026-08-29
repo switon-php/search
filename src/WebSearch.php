@@ -38,6 +38,8 @@ use function trim;
  *
  * A failure drops one engine. Cancellation stops the entire search.
  * A site restriction applies to returned URLs before deduplication.
+ *
+ * @see \Switon\Core\WebFetcherInterface Raw search engine responses
  */
 class WebSearch implements WebSearchInterface
 {

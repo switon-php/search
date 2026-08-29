@@ -12,7 +12,11 @@ use Switon\Core\Lazy;
 use Switon\Search\WebFetchInterface;
 use Switon\Tooling\AbstractTool;
 
-/** Apply the tool output budget to content alone, keeping status and page metadata in the reply. */
+/**
+ * Limit the content preview while preserving status and page metadata.
+ *
+ * @see \Switon\Tooling\AbstractTool::spillField() Oversized content and preview (switon/tooling)
+ */
 class WebFetchTool extends AbstractTool
 {
     /** Discovery also runs in applications that only use curl-backed sites. */

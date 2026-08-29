@@ -7,7 +7,10 @@ namespace Switon\Search;
 use Switon\Core\Attribute\AiEntry;
 
 /**
- * Runs one {@see Site}: request, fetch, map.
+ * Search one configured site and map its response to hits.
+ *
+ * @see \Switon\Search\SitesInterface::get() Resolve a site by ID
+ * @see \Switon\Search\SiteExtractorInterface::extract() Map response rows
  *
  * @see \Switon\Search\SiteSearch
  */

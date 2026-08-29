@@ -13,8 +13,8 @@ use Switon\Core\Attribute\AiEntry;
  *
  * Road-signs:
  * - raw HTTP or browser response: WebFetcherInterface
- * - HTML to Markdown: LlmHtmlInterface
- * - agent output budget: WebFetchTool / SpillerInterface
+ * - HTML to Markdown: LlmHtmlInterface (switon/llm-html)
+ * - oversized tool output: SpillerInterface (switon/tooling)
  * - source discovery: WebSearchInterface
  *
  * @see \Switon\Core\WebFetcherInterface
