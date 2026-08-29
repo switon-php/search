@@ -12,7 +12,7 @@ use Switon\Core\Lazy;
 use Switon\Search\WebFetchInterface;
 use Switon\Tooling\AbstractTool;
 
-/** Tool `web_fetch` over {@see WebFetchInterface}. */
+/** Apply the tool output budget to content alone, keeping status and page metadata in the reply. */
 class WebFetchTool extends AbstractTool
 {
     /** Discovery also runs in applications that only use curl-backed sites. */
@@ -26,11 +26,11 @@ class WebFetchTool extends AbstractTool
             properties: [
                 'url' => [
                     'type' => 'string',
-                    'description' => 'Absolute URL.',
+                    'description' => 'Absolute HTTP or HTTPS URL.',
                 ],
                 'raw' => [
                     'type' => 'boolean',
-                    'description' => 'Raw body (skip HTML→markdown).',
+                    'description' => 'Skip HTML extraction and JSON formatting. Output limits still apply.',
                     'default' => false,
                 ],
             ],
@@ -46,9 +46,7 @@ class WebFetchTool extends AbstractTool
             $arguments['raw'] ?? false,
         );
 
-        if (is_string($payload['content'] ?? null)) {
-            $payload['content'] = $this->spillField($payload['content'], $call->id, $agent, 'content');
-        }
+        $payload['content'] = $this->spillField($payload['content'], $call->id, $agent, 'content');
 
         return $payload;
     }
@@ -60,5 +58,4 @@ class WebFetchTool extends AbstractTool
     {
         return true;
     }
-
 }

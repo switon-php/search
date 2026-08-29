@@ -6,6 +6,7 @@ namespace Switon\Search\Tests\Unit\Fetch;
 
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use Switon\Core\WebFetcherInterface;
 use Switon\Search\WebFetch;
 use Switon\Testing\TestCase;
@@ -79,6 +80,24 @@ HTML);
         $this->assertStringContainsString('"ok": true', $result['content']);
         $this->assertSame('application/json', $result['content_type']);
         $this->assertSame('json', $result['format']);
+    }
+
+    public function testJsonFormattingPreservesObjectsAndArrays(): void
+    {
+        $body = '{"empty":{},"list":[],"keyed":{"0":"first"}}';
+        $result = $this->fetchBody('https://example.com/api', $body, 'application/json');
+
+        $this->assertEquals(json_decode($body), json_decode($result['content']));
+        $this->assertStringContainsString('"empty": {}', $result['content']);
+        $this->assertStringContainsString('"keyed": {', $result['content']);
+    }
+
+    public function testJsonFormattingKeepsLargeIdsAndUnencodableNumbersIntact(): void
+    {
+        foreach (['{"id":123456789012345678901}', '[-9223372036854775809]', '{"number":1e999}'] as $body) {
+            $result = $this->fetchBody('https://example.com/api', $body, 'application/json');
+            $this->assertSame($body, $result['content']);
+        }
     }
 
     public function testPlainResponsePassesThrough(): void
@@ -352,6 +371,32 @@ HTML);
     {
         $this->expectException(\Switon\Search\Exception::class);
         $this->make(WebFetch::class)->fetch('file:///etc/passwd', static fn (): bool => false);
+    }
+
+    #[TestWith(['cdp'])]
+    #[TestWith(['playwright'])]
+    public function testBrowserHtmlAlreadyDecodedAsUtf8KeepsItsText(string $engine): void
+    {
+        $fetcher = $this->createStub(WebFetcherInterface::class);
+        $fetcher->method('fetch')->willReturn([
+            'engine' => $engine,
+            'headers' => ['Content-Type' => 'text/html; charset=GBK'],
+            'status' => 200,
+            'body' => '<title>中文说明</title>',
+        ]);
+        $fetch = $this->make(WebFetch::class, ['webFetcher' => $fetcher]);
+
+        $page = $fetch->fetch('https://example.org/', static fn (): bool => false, true);
+
+        $this->assertSame('中文说明', $page['title']);
+    }
+
+    public function testHtmlExampleInsideJsonCannotSetTheDocumentCharset(): void
+    {
+        $body = '{"html":"<meta charset=GBK>","title":"中文说明"}';
+        $page = $this->fetchBody('https://example.org/', $body, 'application/json');
+
+        $this->assertSame('中文说明', json_decode($page['content'], true)['title']);
     }
 
     public function testDownloadUsesWebFetcher(): void

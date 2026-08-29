@@ -11,7 +11,7 @@ use Switon\Tooling\Spiller;
 use ValueError;
 
 use function html_entity_decode;
-use function is_array;
+use function in_array;
 use function is_string;
 use function json_decode;
 use function json_encode;
@@ -41,20 +41,26 @@ use const JSON_ERROR_NONE;
 use const JSON_PRETTY_PRINT;
 use const JSON_UNESCAPED_UNICODE;
 
-/** Downloads one URL and returns readable text, or the raw body when `$raw` is set. */
+/**
+ * Fetch one document through {@see WebFetcherInterface}.
+ *
+ * The download cap applies before charset conversion. Browser text already in UTF-8
+ * keeps its encoding even when the original response advertised a legacy charset.
+ *
+ * @see \Switon\Search\WebFetchInterface
+ * @see \Switon\LlmHtml\LlmHtmlInterface
+ */
 class WebFetch implements WebFetchInterface
 {
     #[Autowired] protected int $timeout = 15;
-    /** Download cap in MiB. Further body is cut; {@see Spiller::ceilingExceeded()} is appended once. */
+    /** Body cap in MiB before charset conversion. The driver may already have read the full response. */
     #[Autowired] protected int $ceiling = 32;
 
     #[Autowired] protected LlmHtmlInterface $llmHtml;
     #[Autowired] protected WebFetcherInterface $webFetcher;
 
     /**
-     * Fetch a URL and return readable page text (or raw body when `$raw`).
-     *
-     * @return array<string, mixed>
+     * @return array{url: string, status_code: int, content_type: string, title: string, format: string, content: string}
      */
     public function fetch(string $url, callable $shouldAbort, bool $raw = false): array
     {
@@ -83,17 +89,25 @@ class WebFetch implements WebFetchInterface
      */
     protected function download(string $url, callable $shouldAbort): array
     {
+        /** @var array{status: int, headers: array<string, string>, body: string, engine?: string} $response */
         $response = $this->webFetcher->fetch($url, 'GET', [], null, [
             WebFetcherInterface::TIMEOUT => (float) $this->timeout,
             WebFetcherInterface::SHOULD_ABORT => $shouldAbort,
         ]);
         $body = $response['body'];
-        $headers = is_array($response['headers'] ?? null) ? $response['headers'] : [];
+        $headers = $response['headers'];
+
+        $type = $this->headerValue($headers, 'content-type');
+        $body = $this->hardCut($body, strlen($body) > $this->ceilingBytes());
+        // Browser DOM and response text may already be decoded despite a legacy charset header.
+        if (!in_array($response['engine'] ?? null, ['cdp', 'playwright'], true) || !mb_check_encoding($body, 'UTF-8')) {
+            $body = $this->normalizeEncoding($body, $type);
+        }
 
         return [
-            'body' => $this->hardCut($body, strlen($body) > $this->ceilingBytes()),
+            'body' => $body,
             'status_code' => $response['status'],
-            'content_type' => $this->headerValue($headers, 'content-type'),
+            'content_type' => $type,
         ];
     }
 
@@ -103,7 +117,7 @@ class WebFetch implements WebFetchInterface
     protected function headerValue(array $headers, string $name): string
     {
         foreach ($headers as $headerName => $value) {
-            if (is_string($headerName) && is_string($value) && strcasecmp($headerName, $name) === 0) {
+            if (is_string($value) && strcasecmp($headerName, $name) === 0) {
                 return $value;
             }
         }
@@ -124,12 +138,10 @@ class WebFetch implements WebFetchInterface
     /**
      * @param array{body: string, status_code: int, content_type: string} $fetch
      *
-     * @return array<string, mixed>
+     * @return array{url: string, status_code: int, content_type: string, title: string, format: string, content: string}
      */
     protected function extract(string $url, string $body, array $fetch, bool $raw = false): array
     {
-        $body = $this->normalizeEncoding($body, $fetch['content_type']);
-
         if ($raw) {
             return $this->payload($url, $this->parseHtmlTitle($body), $this->keepHardCut($body, $body), $fetch, 'raw', false);
         }
@@ -188,7 +200,10 @@ class WebFetch implements WebFetchInterface
         $charset = null;
         if (preg_match('/charset=["\']?([\w-]+)/i', $contentType, $match) === 1) {
             $charset = $match[1];
-        } elseif (preg_match('/<meta[^>]+charset=["\']?([\w-]+)/i', $body, $match) === 1) {
+        } elseif ($this->isHtmlContentType($contentType)
+            && !$this->isJson($contentType, $body)
+            && preg_match('/<meta[^>]+charset=["\']?([\w-]+)/i', $body, $match) === 1
+        ) {
             $charset = $match[1];
         }
 
@@ -259,17 +274,26 @@ class WebFetch implements WebFetchInterface
 
     protected function formatJson(string $body): string
     {
-        $decoded = json_decode($body, true);
+        // Keep long integer IDs as numeric tokens. Decoding can round them or turn them into strings.
+        if (preg_match('/(?:^|[:,\[])\s*-?[0-9]{19}/', $body)) {
+            return $body;
+        }
 
-        return json_last_error() === JSON_ERROR_NONE
-            ? (string) json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
-            : $body;
+        // Associative decoding turns {} and objects with consecutive numeric keys into lists.
+        $decoded = json_decode($body);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return $body;
+        }
+
+        $formatted = json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+
+        return $formatted === false ? $body : $formatted;
     }
 
     /**
      * @param array{body: string, status_code: int, content_type: string} $fetch
      *
-     * @return array<string, mixed>
+     * @return array{url: string, status_code: int, content_type: string, title: string, format: string, content: string}
      */
     protected function payload(
         string $url,

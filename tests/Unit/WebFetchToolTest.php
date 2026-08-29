@@ -25,8 +25,8 @@ class WebFetchToolTest extends ToolTestCase
 
         $this->assertSame('Fetch a URL and return readable page text or the raw response body.', $schema->definition['description']);
         $this->assertSame(['url'], $schema->definition['inputSchema']['required']);
-        $this->assertSame('Absolute URL.', $schema->definition['inputSchema']['properties']['url']['description']);
-        $this->assertSame('Raw body (skip HTML→markdown).', $schema->definition['inputSchema']['properties']['raw']['description']);
+        $this->assertSame('Absolute HTTP or HTTPS URL.', $schema->definition['inputSchema']['properties']['url']['description']);
+        $this->assertSame('Skip HTML extraction and JSON formatting. Output limits still apply.', $schema->definition['inputSchema']['properties']['raw']['description']);
         $this->assertFalse($schema->definition['inputSchema']['properties']['raw']['default']);
         $this->assertArrayNotHasKey('explanation', $schema->definition['inputSchema']['properties']);
     }
