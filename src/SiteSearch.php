@@ -6,6 +6,7 @@ namespace Switon\Search;
 
 use DOMDocument;
 use Switon\Core\Attribute\Autowired;
+use Switon\Core\Lazy;
 use Switon\Core\WebFetcherInterface;
 use Switon\Search\Web\UrlNormalizer;
 
@@ -46,7 +47,8 @@ class SiteSearch implements SiteSearchInterface
     public const string DEFAULT_USER_AGENT = 'SwitonSearch/1.0 (+https://github.com/switon-php/search)';
 
     #[Autowired] protected SiteExtractorInterface $extractor;
-    #[Autowired] protected WebFetcherInterface $webFetcher;
+    /** Only browser-backed sites require a fetcher binding. */
+    #[Autowired] protected WebFetcherInterface|Lazy $webFetcher;
 
     #[Autowired] protected int $timeout = 15;
     #[Autowired] protected string $userAgent = self::DEFAULT_USER_AGENT;

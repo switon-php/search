@@ -8,6 +8,7 @@ use Switon\Ai\AgentInterface;
 use Switon\Ai\ToolCall;
 use Switon\Ai\ToolSchema;
 use Switon\Core\Attribute\Autowired;
+use Switon\Core\Lazy;
 use Switon\Search\Web\UrlNormalizer;
 use Switon\Search\WebSearchInterface;
 use Switon\Tooling\AbstractTool;
@@ -18,7 +19,8 @@ use function trim;
 /** Tool `web_search`. The hit cap is `$limit`, not a call argument. */
 class WebSearchTool extends AbstractTool
 {
-    #[Autowired] protected WebSearchInterface $webSearch;
+    /** Discovery also runs in applications that only use curl-backed sites. */
+    #[Autowired] protected WebSearchInterface|Lazy $webSearch;
 
     #[Autowired] protected bool $enabled = true;
     /** Absolute hit cap after dedupe (four engines can yield ~60 raw hits). */

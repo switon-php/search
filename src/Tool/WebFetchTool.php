@@ -8,13 +8,15 @@ use Switon\Ai\AgentInterface;
 use Switon\Ai\ToolCall;
 use Switon\Ai\ToolSchema;
 use Switon\Core\Attribute\Autowired;
+use Switon\Core\Lazy;
 use Switon\Search\WebFetchInterface;
 use Switon\Tooling\AbstractTool;
 
 /** Tool `web_fetch` over {@see WebFetchInterface}. */
 class WebFetchTool extends AbstractTool
 {
-    #[Autowired] protected WebFetchInterface $webFetch;
+    /** Discovery also runs in applications that only use curl-backed sites. */
+    #[Autowired] protected WebFetchInterface|Lazy $webFetch;
 
     public function schema(string $name): ToolSchema
     {
