@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Switon\Search\Tests\Unit;
 
+use DOMDocument;
+use DOMXPath;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Switon\Search\CssToXPath;
 
@@ -17,6 +20,65 @@ class CssToXPathTest extends TestCase
     public function testTransform(string $css, string $xpath): void
     {
         $this->assertSame($xpath, (new CssToXPath())->transform($css));
+    }
+
+    #[DataProvider('domSelectors')]
+    public function testSelectorsMatchOnlyTheExpectedLinks(string $selector, string $expected): void
+    {
+        $dom = new DOMDocument();
+        $dom->loadHTML(<<<'HTML'
+<body><div class="title">
+<a class="title" href="/docs/report.pdf">A</a>
+<span><a class="title" href="/docs/report.pdf.txt">B</a></span>
+<a href="/docs/report.txt">C</a>
+<a class="title">D</a>
+</div></body>
+HTML);
+        $xpath = new DOMXPath($dom);
+        $nodes = $xpath->query((new CssToXPath())->transform($selector));
+        $this->assertNotFalse($nodes);
+        $text = '';
+        foreach ($nodes as $node) {
+            $text .= $node->textContent;
+        }
+
+        $this->assertSame($expected, $text);
+    }
+
+    #[TestWith([':empty', 'span', ''])]
+    #[TestWith(['p:contains("New York")', 'p', 'New York'])]
+    #[TestWith(['a[title="A,B"]', 'a', 'C'])]
+    #[TestWith(['p:first-child', 'p', 'Only'])]
+    #[TestWith(['p:last-child', 'p', 'Only'])]
+    #[TestWith(['p:only-child', 'p', 'Only'])]
+    public function testSelectorMatchesTheExpectedElement(string $selector, string $tag, string $text): void
+    {
+        $dom = new DOMDocument();
+        $dom->loadHTML('<div><span></span><p>New York</p><a title="A,B">C</a></div><div><p>Only</p></div>');
+        $xpath = new DOMXPath($dom);
+
+        $nodes = $xpath->query((new CssToXPath())->transform($selector));
+
+        $this->assertNotFalse($nodes);
+        $this->assertCount(1, $nodes);
+        $this->assertSame($tag, $nodes->item(0)->nodeName);
+        $this->assertSame($text, $nodes->item(0)->textContent);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function domSelectors(): array
+    {
+        return [
+            'direct class' => ['div > .title', 'AD'],
+            'descendant class' => ['div .title', 'ABD'],
+            'presence' => ['[href]', 'ABC'],
+            'class and presence' => ['a.title[href]', 'AB'],
+            'mixed child and descendant' => ['div > span a.title[href]', 'B'],
+            'direct and suffix' => ['div> a.title[href$=".pdf"]', 'A'],
+            'suffix alternatives' => ['a[href$=".pdf|.txt"]', 'ABC'],
+            'suffix conjunction' => ['a[href$=".txt&.pdf.txt"]', 'B'],
+            'text suffix' => ['a[$=B]', 'B'],
+        ];
     }
 
     public function testRelativeQueryStartsAtTheCurrentNode(): void
@@ -80,11 +142,6 @@ class CssToXPathTest extends TestCase
             'div[bar^="baz|xyz"]' => "//div[starts-with(@bar, 'baz') or starts-with(@bar, 'xyz')]",
             'div[bar^="baz&xyz"]' => "//div[starts-with(@bar, 'baz') and starts-with(@bar, 'xyz')]",
 
-            'div[bar$=baz]' => "//div[ends-with(@bar, 'baz')]",
-            'div[bar$="baz"]' => "//div[ends-with(@bar, 'baz')]",
-            'div[bar$="baz|xyz"]' => "//div[ends-with(@bar, 'baz') or ends-with(@bar, 'xyz')]",
-            'div[bar$="baz&xyz"]' => "//div[ends-with(@bar, 'baz') and ends-with(@bar, 'xyz')]",
-
             'div[bar*=baz]' => "//div[contains(@bar, 'baz')]",
             'div[bar*="baz"]' => "//div[contains(@bar, 'baz')]",
             'div[bar*="baz|xyz"]' => "//div[contains(@bar, 'baz') or contains(@bar, 'xyz')]",
@@ -105,24 +162,18 @@ class CssToXPathTest extends TestCase
             'div[^="baz|xyz"]' => "//div[starts-with(text(), 'baz') or starts-with(text(), 'xyz')]",
             'div[^="baz&xyz"]' => "//div[starts-with(text(), 'baz') and starts-with(text(), 'xyz')]",
 
-            'div[$=baz]' => "//div[ends-with(text(), 'baz')]",
-            'div[$="baz"]' => "//div[ends-with(text(), 'baz')]",
-            'div[$="baz|xyz"]' => "//div[ends-with(text(), 'baz') or ends-with(text(), 'xyz')]",
-            'div[$="baz&xyz"]' => "//div[ends-with(text(), 'baz') and ends-with(text(), 'xyz')]",
-
             'div[*=baz]' => "//div[contains(text(), 'baz')]",
             'div[*="baz"]' => "//div[contains(text(), 'baz')]",
             'div[*="baz|xyz"]' => "//div[contains(text(), 'baz') or contains(text(), 'xyz')]",
             'div[*="baz&xyz"]' => "//div[contains(text(), 'baz') and contains(text(), 'xyz')]",
 
             'div > span' => '//div/span',
-            'div .foo span #one' => "//div//*[contains(concat(' ', normalize-space(@class), ' '), ' foo ')]//span//*[@id='one']|//div[contains(concat(' ', normalize-space(@class), ' '), ' foo ')]//span//*[@id='one']",
 
             'foo|bar' => '//foo|bar',
 
-            'div>.foo' => "//div/[contains(concat(' ', normalize-space(@class), ' '), ' foo ')]",
-            'div > .foo' => "//div/[contains(concat(' ', normalize-space(@class), ' '), ' foo ')]",
-            'div>.foo.bar' => "//div/[contains(concat(' ', normalize-space(@class), ' '), ' foo ')][contains(concat(' ', normalize-space(@class), ' '), ' bar ')]",
+            'div>.foo' => "//div/*[contains(concat(' ', normalize-space(@class), ' '), ' foo ')]",
+            'div > .foo' => "//div/*[contains(concat(' ', normalize-space(@class), ' '), ' foo ')]",
+            'div>.foo.bar' => "//div/*[contains(concat(' ', normalize-space(@class), ' '), ' foo ')][contains(concat(' ', normalize-space(@class), ' '), ' bar ')]",
             'div.bar span' => "//div[contains(concat(' ', normalize-space(@class), ' '), ' bar ')]//span",
             'div > p.first' => "//div/p[contains(concat(' ', normalize-space(@class), ' '), ' first ')]",
             'a[rel="include"]' => "//a[@rel='include']",
@@ -149,12 +200,12 @@ class CssToXPathTest extends TestCase
             ':not(li[href="#"])' => "//not(li[@href='#'])",
 
             ':header' => '//*[self::h1 or self::h2 or self::h3 or self::h4 or self::h5 or self::h6]',
-            ':contains("manaphp")' => "//[contains(.,'manaphp')]",
-            ':empty' => '//[not(* or text())]',
+            ':contains("manaphp")' => "//*[contains(.,'manaphp')]",
+            ':empty' => '//*[not(* or text())]',
 
-            'p:only-child' => '//p[last()=1]',
-            'p:first-child' => '//p[position()=1]',
-            'p:last-child' => '//p[position()=last()]',
+            'p:only-child' => '//p[not(preceding-sibling::* or following-sibling::*)]',
+            'p:first-child' => '//p[not(preceding-sibling::*)]',
+            'p:last-child' => '//p[not(following-sibling::*)]',
         ];
 
         $provided = [];

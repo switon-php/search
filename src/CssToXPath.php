@@ -4,24 +4,22 @@ declare(strict_types=1);
 
 namespace Switon\Search;
 
-use function count;
 use function explode;
 use function implode;
 use function is_string;
-use function ltrim;
 use function preg_replace;
 use function preg_replace_callback;
 use function preg_split;
 use function str_contains;
-use function str_replace;
 use function str_starts_with;
 use function strtolower;
 use function strtr;
 use function trim;
 
-/** CSS to XPath. `$relative` queries from the current item (`.//`) instead of `//`. */
+/** Translate the site file selector subset to XPath 1.0 for {@see SiteExtractor}. */
 class CssToXPath
 {
+    /** Use relative queries for fields so each match stays within the current result item. */
     public function transform(string $path, bool $relative = false): string
     {
         $path = $this->transformInternal($path, $relative);
@@ -69,66 +67,50 @@ class CssToXPath
                 ':contains(' => 'contains(.,',
                 ':not(' => 'not(',
                 ':empty' => '[not(* or text())]',
-                ':only-child' => '[last()=1]',
-                ':first-child' => '[position()=1]',
-                ':last-child' => '[position()=last()]',
+                ':only-child' => '[not(preceding-sibling::* or following-sibling::*)]',
+                ':first-child' => '[not(preceding-sibling::*)]',
+                ':last-child' => '[not(following-sibling::*)]',
             ],
         );
     }
 
     protected function transformInternal(string $path, bool $relative): string
     {
-        if (str_contains($path, ',')) {
-            $expressions = [];
-            foreach (explode(',', $path) as $part) {
-                $expressions[] = $this->transform(trim($part), $relative);
-            }
-
-            return implode('|', $expressions);
-        }
-
-        $paths = [$relative ? './/' : '//'];
-        $path = $this->replace('|\s+>\s+|', '>', $path);
-        $segments = preg_split('/\s+/', $path);
+        // Split combinators and groups only outside attribute filters and quoted text.
+        $segments = preg_split(
+            '/(?:\[[^\]]*\]|"[^"]*"|\'[^\']*\')(*SKIP)(*F)|(\s*[,>]\s*|\s+)/',
+            trim($path),
+            -1,
+            PREG_SPLIT_DELIM_CAPTURE,
+        );
         if ($segments === false) {
             Exception::raise('CSS selector {selector} could not be split', ['selector' => $path]);
         }
 
-        foreach ($segments as $key => $segment) {
-            $pathSegment = self::tokenize($segment);
-            if ($key === 0) {
-                if (str_starts_with($pathSegment, '[contains(')) {
-                    $paths[0] .= '*' . ltrim($pathSegment, '*');
-                } else {
-                    $paths[0] .= $pathSegment;
-                }
+        $root = $relative ? './/' : '//';
+        $xpath = $root;
+        foreach ($segments as $index => $segment) {
+            if ($index % 2 === 1) {
+                $xpath .= match (trim($segment)) {
+                    '>' => '/',
+                    ',' => '|' . $root,
+                    default => '//',
+                };
                 continue;
             }
-            if (str_starts_with($pathSegment, '[contains(')) {
-                foreach ($paths as $pathKey => $xpath) {
-                    $paths[$pathKey] .= '//*' . ltrim($pathSegment, '*');
-                    $paths[] = $xpath . $pathSegment;
-                }
-            } else {
-                foreach ($paths as $pathKey => $xpath) {
-                    $paths[$pathKey] .= '//' . $pathSegment;
-                }
+            $step = self::tokenize($segment);
+            if (str_starts_with($step, '[') || str_starts_with($step, ':empty') || str_starts_with($step, ':contains(')) {
+                $xpath .= '*';
             }
+            $xpath .= $step;
         }
 
-        if (count($paths) === 1) {
-            return $paths[0];
-        }
-
-        return implode('|', $paths);
+        return $xpath;
     }
 
     protected static function tokenize(string $expression): string
     {
-        $expression = str_replace('>', '/', $expression);
-
-        $expression = self::replace('|#([a-z][\w\-]*)|i', "[@id='\$1']", $expression);
-        $expression = self::replace('|(?<![\w\-])(\[@id=)|i', '*$1', $expression);
+        $expression = self::replace('/\[[^\]]*\](*SKIP)(*F)|#([a-z][\w\-]*)/i', "[@id='\$1']", $expression);
 
         $expression = self::replaceCallback(
             '#\[@?([\w\-]*)([~*^$|!])?=([^\[]+)\]#',
@@ -150,8 +132,12 @@ class CssToXPath
                     } elseif ($type === '!') {
                         $item = "not($field) or $field!='$word'";
                         $items[] = $word === $val ? $item : "($item)";
+                    } elseif ($type === '$') {
+                        // DOMXPath only supports XPath 1.0, which has no ends-with().
+                        $start = "string-length($field) - string-length('$word') + 1";
+                        $items[] = "substring($field, $start)='$word'";
                     } else {
-                        $operators = ['*' => 'contains', '^' => 'starts-with', '$' => 'ends-with'];
+                        $operators = ['*' => 'contains', '^' => 'starts-with'];
                         $items[] = $operators[$type] . "($field, '$word')";
                     }
                 }
@@ -177,15 +163,12 @@ class CssToXPath
             $expression,
         );
 
-        if (!str_contains($expression, '[@')) {
-            $expression = self::replace(
-                '|\.([a-z][\w\-]*)|i',
-                "[contains(concat(' ', normalize-space(@class), ' '), ' \$1 ')]",
-                $expression,
-            );
-        }
-
-        return str_replace('**', '*', $expression);
+        // A dot inside a predicate (such as ".pdf") belongs to its value, not a CSS class.
+        return self::replace(
+            '/\[[^\]]*\](*SKIP)(*F)|\.([a-z][\w\-]*)/i',
+            "[contains(concat(' ', normalize-space(@class), ' '), ' \$1 ')]",
+            $expression,
+        );
     }
 
     /**
