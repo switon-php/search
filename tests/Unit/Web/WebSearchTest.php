@@ -13,6 +13,7 @@ use Switon\Search\Exception;
 use Switon\Search\Web\Engine\BaiduEngine;
 use Switon\Search\Web\Engine\BingEngine;
 use Switon\Search\Web\Engine\GoogleEngine;
+use Switon\Search\Web\Engine\ZhihuEngine;
 use Switon\Search\Web\EngineInterface;
 use Switon\Search\WebSearch;
 use Switon\Testing\TestCase;
@@ -129,11 +130,102 @@ class WebSearchTest extends TestCase
 
         $search->search('malloc', 5, static fn (): bool => false, null, 'csdn.net');
         $this->assertSame('malloc site:csdn.net', $recorded['baidu']);
-        $this->assertSame('malloc', $recorded['nosite']);
+        $this->assertFalse($recorded->offsetExists('nosite'));
         $this->assertSame('malloc site:csdn.net', $recorded['bing']);
 
         $search->search('malloc site:csdn.net.evil', 5, static fn (): bool => false, null, 'csdn.net');
         $this->assertSame('malloc site:csdn.net.evil site:csdn.net', $recorded['baidu']);
+    }
+
+    public function testSiteChecksReturnedHostBeforeApplyingLimit(): void
+    {
+        $engine = new class ([
+            ['title' => 'Not a subdomain', 'url' => 'https://notexample.com/a', 'snippet' => ''],
+            ['title' => 'Wrong suffix', 'url' => 'https://example.com.test/b', 'snippet' => ''],
+            ['title' => 'Unknown destination', 'url' => 'https://www.baidu.com/link?url=xyz', 'snippet' => ''],
+            ['title' => 'Root', 'url' => 'https://example.com/c', 'snippet' => ''],
+            ['title' => 'Subdomain', 'url' => 'https://Docs.Example.com/d', 'snippet' => ''],
+        ]) extends HitEngine {
+            public function supportsSiteQuery(): bool
+            {
+                return true;
+            }
+        };
+        $search = new ProbeWebSearch(['test' => $engine], new PageFetcher());
+
+        $results = $search->search('php', 2, static fn (): bool => false, site: 'example.com');
+
+        $this->assertSame(['Root', 'Subdomain'], array_column($results, 'title'));
+    }
+
+    public function testFailedBuildAndParseDoNotDiscardOtherEngines(): void
+    {
+        $brokenBuild = $this->createStub(EngineInterface::class);
+        $brokenBuild->method('buildUrl')->willThrowException(new RuntimeException('build failed'));
+        $brokenParse = $this->createStub(EngineInterface::class);
+        $brokenParse->method('parse')->willThrowException(new RuntimeException('parse failed'));
+        $search = new ProbeWebSearch([
+            'one' => new HitEngine([['title' => 'First', 'url' => 'https://example.org/1', 'snippet' => '']]),
+            'build' => $brokenBuild,
+            'parse' => $brokenParse,
+            'two' => new HitEngine([['title' => 'Last', 'url' => 'https://example.org/2', 'snippet' => '']]),
+        ], new PageFetcher());
+
+        $log = $this->captureErrors(function () use ($search): void {
+            $results = $search->search('private query', 2, static fn (): bool => false);
+            $this->assertSame(['First', 'Last'], array_column($results, 'title'));
+        });
+
+        $this->assertStringContainsString('engine build failed: RuntimeException', $log);
+        $this->assertStringContainsString('engine parse failed: RuntimeException', $log);
+        $this->assertStringNotContainsString('private query', $log);
+    }
+
+    public function testCancellationDuringThrowingFetchStopsEvenTheLastEngine(): void
+    {
+        $cancelled = false;
+        $fetcher = $this->createStub(WebFetcherInterface::class);
+        $fetcher->method('fetch')->willReturnCallback(static function () use (&$cancelled): never {
+            $cancelled = true;
+            throw new RuntimeException('cancelled');
+        });
+        $search = new ProbeWebSearch(['test' => new HitEngine([])], $fetcher);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Web search aborted');
+        $search->search('php', 2, static function () use (&$cancelled): bool {
+            return $cancelled;
+        });
+    }
+
+    public function testHtmlSearchResultsCanDiscussChallengePages(): void
+    {
+        $fetcher = $this->createStub(WebFetcherInterface::class);
+        $fetcher->method('fetch')->willReturn([
+            'status' => 200,
+            'headers' => [],
+            'body' => '<title>百度安全验证 - Search</title><li class="b_algo"><h2><a href="https://example.org/">g-recaptcha guide</a></h2></li>',
+        ]);
+        $search = new ProbeWebSearch(['bing' => new BingEngine()], $fetcher);
+
+        $hits = $search->search('百度安全验证', 1, static fn (): bool => false);
+
+        $this->assertSame(['g-recaptcha guide'], array_column($hits, 'title'));
+    }
+
+    public function testJsonHitMentioningCaptchaIsNotAChallengePage(): void
+    {
+        $fetcher = $this->createStub(WebFetcherInterface::class);
+        $fetcher->method('fetch')->willReturn([
+            'status' => 200,
+            'headers' => [],
+            'body' => ' {"data":[{"type":"question","id":"12","title":"How to initialize g-recaptcha?"}]}',
+        ]);
+        $search = new ProbeWebSearch(['zhihu' => $this->make(ZhihuEngine::class)], $fetcher);
+
+        $results = $search->search('g-recaptcha', 1, static fn (): bool => false);
+
+        $this->assertSame(['How to initialize g-recaptcha?'], array_column($results, 'title'));
     }
 
     public function testHttpErrorAndChallengeDoNotBecomeHits(): void
@@ -264,7 +356,27 @@ class WebSearchTest extends TestCase
             },
         );
 
-        $this->assertSame([], $this->make(WebSearch::class)->search('php site:github.com', 5, static fn (): bool => false, null, 'github.com'));
+        $log = $this->captureErrors(function (): void {
+            $rows = $this->make(WebSearch::class)->search('php', 5, static fn (): bool => false, site: 'github.com');
+            $this->assertSame([], $rows);
+        });
+        $this->assertStringContainsString('engine baidu failed: RuntimeException', $log);
+        $this->assertStringNotContainsString('down', $log);
+    }
+
+    protected function captureErrors(callable $run): string
+    {
+        $file = tempnam(sys_get_temp_dir(), 'search-');
+        $this->assertIsString($file);
+        $previous = ini_set('error_log', $file);
+        try {
+            $run();
+
+            return (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', $previous ?: '');
+            unlink($file);
+        }
     }
 }
 

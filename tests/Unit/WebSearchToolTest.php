@@ -29,7 +29,7 @@ class WebSearchToolTest extends ToolTestCase
         $this->assertSame(['query'], $schema->definition['inputSchema']['required']);
         $this->assertSame('Search query.', $schema->definition['inputSchema']['properties']['query']['description']);
         $this->assertSame(
-            'Optional hostname (e.g. github.com).',
+            'Restrict results to this hostname and its subdomains (e.g. github.com).',
             $schema->definition['inputSchema']['properties']['site']['description'],
         );
         $this->assertSame(

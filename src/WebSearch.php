@@ -17,18 +17,28 @@ use Switon\Search\Web\UrlNormalizer;
 use Throwable;
 
 use function array_fill_keys;
+use function array_filter;
 use function array_keys;
+use function array_values;
 use function count;
+use function error_log;
+use function ltrim;
 use function max;
 use function min;
+use function parse_url;
 use function preg_match;
 use function preg_quote;
-use function str_contains;
+use function str_ends_with;
 use function strtolower;
 use function substr;
 use function trim;
 
-/** Runs each engine in order, then dedupes normalized URLs. A failed engine is skipped. */
+/**
+ * Query eligible engines sequentially and merge their hits round-robin.
+ *
+ * A failure drops one engine. Cancellation stops the entire search.
+ * A site restriction applies to returned URLs before deduplication.
+ */
 class WebSearch implements WebSearchInterface
 {
     /**
@@ -64,7 +74,6 @@ class WebSearch implements WebSearchInterface
         }
 
         $siteHost = $site !== null && trim($site) !== '' ? UrlNormalizer::siteHost($site) : '';
-        // Host ceiling: enough room for all engine pages after dedupe (no extra quality filter).
         $maxResults = max(1, min($maxResults, 80));
 
         /** @var array<string, list<array{title: string, url: string, snippet: string}>> $byEngine */
@@ -74,13 +83,13 @@ class WebSearch implements WebSearchInterface
                 Exception::raise('Web search aborted for query "{query}".', ['query' => $query]);
             }
 
-            $pageSize = $engine->pageSize();
-            $engineQuery = $engine->supportsSiteQuery()
-                ? $this->applySiteFilter($query, $siteHost)
-                : $query;
-            $url = $engine->buildUrl($engineQuery, $pageSize, $lang);
-
             try {
+                if ($siteHost !== '' && !$engine->supportsSiteQuery()) {
+                    continue;
+                }
+                $pageSize = $engine->pageSize();
+                $engineQuery = $this->applySiteFilter($query, $siteHost);
+                $url = $engine->buildUrl($engineQuery, $pageSize, $lang);
                 $headers = [];
                 $options = [
                     WebFetcherInterface::TIMEOUT => $this->timeout,
@@ -94,10 +103,8 @@ class WebSearch implements WebSearchInterface
                     $options[WebFetcherInterface::ORIGIN] = $engine->originUrl();
                 }
                 $response = $this->webFetcher->fetch($url, 'GET', $headers, null, $options);
-            } catch (Throwable) {
-                if ($this->aborted($shouldAbort)) {
-                    Exception::raise('Web search aborted for query "{query}".', ['query' => $query]);
-                }
+            } catch (Throwable $error) {
+                $this->engineFailed($id, $error, $shouldAbort, $query);
                 continue;
             }
 
@@ -108,12 +115,24 @@ class WebSearch implements WebSearchInterface
                 continue;
             }
             $body = $response['body'];
-
             if ($this->looksLikeChallenge($body)) {
                 continue;
             }
 
-            $parsed = $engine->parse($body, $pageSize);
+            try {
+                $parsed = $engine->parse($body, $pageSize);
+            } catch (Throwable $error) {
+                $this->engineFailed($id, $error, $shouldAbort, $query);
+                continue;
+            }
+
+            if ($siteHost !== '') {
+                $parsed = array_values(array_filter($parsed, static function (array $hit) use ($siteHost): bool {
+                    $host = strtolower((string) parse_url($hit['url'], PHP_URL_HOST));
+
+                    return $host === $siteHost || str_ends_with($host, '.' . $siteHost);
+                }));
+            }
             if ($parsed !== []) {
                 $byEngine[$id] = $parsed;
             }
@@ -129,21 +148,17 @@ class WebSearch implements WebSearchInterface
     /** Captcha / bot interstitial — no organic results worth parsing. */
     protected function looksLikeChallenge(string $body): bool
     {
-        $sample = strtolower(substr($body, 0, 8000));
-        foreach ([
-            '百度安全验证',
-            'our systems have detected unusual traffic',
-            'cf-browser-verification',
-            'attention required! | cloudflare',
-            '/sorry/index',
-            'g-recaptcha',
-        ] as $marker) {
-            if (str_contains($sample, strtolower($marker))) {
-                return true;
-            }
+        $sample = ltrim(strtolower(substr($body, 0, 8000)));
+        // JSON results can legitimately discuss captchas in a title or excerpt.
+        if (($sample[0] ?? '') === '{' || ($sample[0] ?? '') === '[') {
+            return false;
         }
 
-        return false;
+        // A search result can quote any of these terms. Look for the challenge page itself.
+        return preg_match('~<title\b[^>]*>\s*(?:百度安全验证|attention required! \| cloudflare)\s*</title>~', $sample) === 1
+            || preg_match('~<(?:div|form)\b[^>]*\b(?:id|class)=["\'][^"\']*\b(?:cf-browser-verification|g-recaptcha)\b~', $sample) === 1
+            || preg_match('~<form\b[^>]*\baction=["\'][^"\']*/sorry/index~', $sample) === 1
+            || preg_match('~<(?:div|p|body)\b[^>]*>\s*our systems have detected unusual traffic~', $sample) === 1;
     }
 
     /**
@@ -207,6 +222,16 @@ class WebSearch implements WebSearchInterface
         }
 
         return $query . ' site:' . $host;
+    }
+
+    /** Exception messages can include the query, request URL or response content. */
+    protected function engineFailed(string $id, Throwable $error, callable $shouldAbort, string $query): void
+    {
+        if ($this->aborted($shouldAbort)) {
+            Exception::raise('Web search aborted for query "{query}".', ['query' => $query]);
+        }
+
+        error_log("Web search engine {$id} failed: " . $error::class);
     }
 
     /** The callback can flip while a fetch is in progress, so it is sampled again. */

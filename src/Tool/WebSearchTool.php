@@ -42,7 +42,7 @@ class WebSearchTool extends AbstractTool
                 ],
                 'site' => [
                     'type' => 'string',
-                    'description' => 'Optional hostname (e.g. github.com).',
+                    'description' => 'Restrict results to this hostname and its subdomains (e.g. github.com).',
                 ],
                 'lang' => [
                     'type' => 'string',
@@ -69,7 +69,7 @@ class WebSearchTool extends AbstractTool
 
         $engines = [];
         foreach ($results as $row) {
-            $engine = (string) ($row['engine'] ?? '');
+            $engine = $row['engine'];
             if ($engine !== '' && !in_array($engine, $engines, true)) {
                 $engines[] = $engine;
             }
