@@ -226,35 +226,61 @@ HTML;
 
     public function testCurlNon200ReturnsStatus(): void
     {
+        $this->container->remove(WebFetcherInterface::class);
+        $search = $this->make(SiteSearch::class, ['proxy' => '']);
+        $site = $this->site('github');
+
+        $page = $this->localSearch($search, $site, '/unauthorized');
+
+        $this->assertSame(['results' => [], 'status' => 401, 'engine' => 'curl'], $page);
+    }
+
+    public function testCurlResolvesRelativeLinksAgainstTheRedirectDestination(): void
+    {
+        $search = $this->make(SiteSearch::class, ['proxy' => '']);
+        $site = $this->site('github');
+
+        $hits = $this->localSearch($search, $site, '/redirect');
+
+        $this->assertSame('/current/repo', parse_url($hits[0]['url'], PHP_URL_PATH));
+    }
+
+    /** @return array<array-key, mixed> */
+    protected function localSearch(SiteSearch $search, Site $site, string $path): array
+    {
         $proc = proc_open(
             [PHP_BINARY, '-r', <<<'PHP'
 $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $err);
 fwrite(STDOUT, stream_socket_get_name($server, false) . "\n");
 fflush(STDOUT);
-$conn = stream_socket_accept($server, 5);
-$req = '';
-while (!str_contains($req, "\r\n\r\n")) {
-    $chunk = fread($conn, 1024);
-    if ($chunk === false || $chunk === '') {
-        break;
+do {
+    $conn = stream_socket_accept($server, 5);
+    $request = (string) fgets($conn);
+    while (($line = fgets($conn)) !== false && trim($line) !== '') {
     }
-    $req .= $chunk;
-}
-fwrite($conn, "HTTP/1.1 401 Unauthorized\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"message\":1}");
-fclose($conn);
+    $redirect = str_starts_with($request, 'GET /redirect ');
+    if ($redirect) {
+        fwrite($conn, "HTTP/1.1 302 Found\r\nLocation: /current/results\r\nConnection: close\r\n\r\n");
+    } elseif (str_starts_with($request, 'GET /current/results ')) {
+        fwrite($conn, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" . '{"items":[{"name":"Demo","html_url":"repo"}]}');
+    } else {
+        fwrite($conn, "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    }
+    fclose($conn);
+} while ($redirect);
 PHP],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
         );
         $this->assertIsResource($proc);
-        $addr = trim((string) fgets($pipes[1]));
-        $site = $this->site('github');
-        $site->request = 'http://' . $addr . '/';
+        try {
+            $addr = trim((string) fgets($pipes[1]));
+            $site->request = 'http://' . $addr . $path;
 
-        $page = $this->make(SiteSearch::class)->search($site, 'php', 1, static fn (): bool => false);
-
-        $this->assertSame(['results' => [], 'status' => 401, 'engine' => 'curl'], $page);
-        proc_close($proc);
+            return $search->search($site, 'php', 1, static fn (): bool => false);
+        } finally {
+            proc_close($proc);
+        }
     }
 
     public function testCurlFailureStillRaises(): void

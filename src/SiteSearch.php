@@ -27,6 +27,7 @@ use function strtolower;
 use function strtr;
 use function trim;
 
+use const CURLINFO_EFFECTIVE_URL;
 use const CURLINFO_RESPONSE_CODE;
 use const CURLOPT_FOLLOWLOCATION;
 use const CURLOPT_HTTPHEADER;
@@ -55,9 +56,7 @@ class SiteSearch implements SiteSearchInterface
     /** Proxy URL override; null uses env, empty string disables proxy. */
     #[Autowired] protected ?string $proxy = null;
 
-    /**
-     * @return list<array<string, string>>|array{results: list<array<string, string>>, status: int, engine?: string}
-     */
+    /** {@inheritDoc} */
     public function search(Site $site, string $query, int $maxResults, callable $shouldAbort, int $page = 1): array
     {
         $query = trim($query);
@@ -86,7 +85,7 @@ class SiteSearch implements SiteSearchInterface
         }
 
         $results = [];
-        foreach ($this->extractor->extract($site, $body, $url) as $hit) {
+        foreach ($this->extractor->extract($site, $body, $fetched['effectiveUrl'] ?? $url) as $hit) {
             if (count($results) >= $maxResults) {
                 break;
             }
@@ -110,7 +109,7 @@ class SiteSearch implements SiteSearchInterface
      *
      * @param callable(): bool $shouldAbort
      *
-     * @return array{body: string, status: int, engine?: string}
+     * @return array{body: string, status: int, engine?: string, effectiveUrl?: string}
      */
     protected function fetchForSite(Site $definition, string $url, string $referer, callable $shouldAbort): array
     {
@@ -214,7 +213,7 @@ class SiteSearch implements SiteSearchInterface
      *
      * @param callable(): bool $shouldAbort
      *
-     * @return array{body: string, status: int, engine?: string}
+     * @return array{body: string, status: int, engine: 'curl', effectiveUrl: string}
      */
     protected function fetchWithCurl(string $url, string $accept, callable $shouldAbort): array
     {
@@ -260,7 +259,13 @@ class SiteSearch implements SiteSearchInterface
             ]);
         }
 
-        return ['body' => $body, 'status' => $status, 'engine' => 'curl'];
+        // Relative links belong to the final document after any redirects.
+        return [
+            'body' => $body,
+            'status' => $status,
+            'engine' => 'curl',
+            'effectiveUrl' => curl_getinfo($handle, CURLINFO_EFFECTIVE_URL) ?: $url,
+        ];
     }
 
     /** Curl returns raw JSON. Chrome may wrap that JSON in `<pre>`. */
