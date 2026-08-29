@@ -12,6 +12,7 @@ use Switon\Core\Attribute\AiEntry;
  *
  * Road-signs:
  * - package site directories: SiteDiscoveryInterface
+ * - optional desk site IDs: DesksInterface (switon/desk)
  * - site IDs and pagination: SiteListTool
  * - query execution: SiteSearchInterface / SiteSearchTool
  * - response mapping: SiteExtractorInterface
