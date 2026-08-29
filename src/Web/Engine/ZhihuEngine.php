@@ -28,6 +28,7 @@ use function trim;
 
 use const ENT_HTML5;
 use const ENT_QUOTES;
+use const JSON_BIGINT_AS_STRING;
 use const JSON_THROW_ON_ERROR;
 
 /** Zhihu `/api/v4/search_v3`. Keeps `question`, `answer`, and `article`. */
@@ -69,7 +70,7 @@ class ZhihuEngine implements EngineInterface, PageFetchHintsInterface
     public function parse(string $body, int $maxResults): array
     {
         try {
-            $json = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+            $json = json_decode($body, true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (JsonException) {
             return [];
         }

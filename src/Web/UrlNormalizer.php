@@ -7,16 +7,17 @@ namespace Switon\Search\Web;
 use Switon\Core\Strings;
 use Switon\Search\Exception;
 
-use function array_keys;
+use function array_merge;
+use function array_values;
+use function explode;
 use function html_entity_decode;
-use function http_build_query;
+use function implode;
 use function is_int;
 use function is_string;
 use function ksort;
 use function ltrim;
 use function parse_str;
 use function parse_url;
-use function rawurldecode;
 use function rtrim;
 use function str_contains;
 use function str_ends_with;
@@ -24,6 +25,7 @@ use function str_starts_with;
 use function strtolower;
 use function substr;
 use function trim;
+use function urldecode;
 
 use const ENT_HTML5;
 use const ENT_QUOTES;
@@ -63,16 +65,19 @@ class UrlNormalizer
 
         $query = '';
         if (isset($parts['query']) && $parts['query'] !== '') {
-            parse_str($parts['query'], $params);
-            foreach (array_keys($params) as $key) {
-                $lk = strtolower((string) $key);
-                if (str_starts_with($lk, 'utm_') || $lk === 'fbclid' || $lk === 'gclid') {
-                    unset($params[$key]);
+            // parse_str() overwrites repeated keys and rewrites dots in parameter names.
+            $params = [];
+            foreach (explode('&', $parts['query']) as $pair) {
+                $name = urldecode(explode('=', $pair, 2)[0]);
+                $lower = strtolower($name);
+                if ($pair === '' || str_starts_with($lower, 'utm_') || $lower === 'fbclid' || $lower === 'gclid') {
+                    continue;
                 }
+                $params[$name][] = $pair;
             }
             if ($params !== []) {
-                ksort($params);
-                $query = '?' . http_build_query($params);
+                ksort($params, SORT_STRING);
+                $query = '?' . implode('&', array_merge(...array_values($params)));
             }
         }
 
@@ -108,7 +113,22 @@ class UrlNormalizer
             return $url;
         }
 
-        return rawurldecode($uddg);
+        return $uddg;
+    }
+
+    /** Resolve root-relative and scheme-relative result links against the engine's configured origin. */
+    public static function resultUrl(string $href, string $baseUrl): string
+    {
+        if (str_starts_with($href, '//')) {
+            $href = parse_url($baseUrl, PHP_URL_SCHEME) . ':' . $href;
+        } elseif (str_starts_with($href, '/')) {
+            $href = rtrim(self::origin($baseUrl), '/') . $href;
+        }
+
+        $parts = parse_url($href);
+        $scheme = strtolower($parts['scheme'] ?? '');
+
+        return isset($parts['host']) && ($scheme === 'http' || $scheme === 'https') ? $href : '';
     }
 
     public static function collapseWhitespace(string $text): string

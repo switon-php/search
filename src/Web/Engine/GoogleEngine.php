@@ -13,7 +13,6 @@ use Switon\Search\Web\UrlNormalizer;
 
 use function count;
 use function explode;
-use function html_entity_decode;
 use function is_string;
 use function libxml_clear_errors;
 use function libxml_use_internal_errors;
@@ -34,8 +33,6 @@ use function strtolower;
 use function substr;
 use function trim;
 
-use const ENT_HTML5;
-use const ENT_QUOTES;
 use const LIBXML_NOERROR;
 use const LIBXML_NONET;
 use const LIBXML_NOWARNING;
@@ -132,7 +129,7 @@ class GoogleEngine implements EngineInterface
      */
     protected function resolveResultUrl(DOMElement $link, DOMXPath $xpath, ?DOMElement $container): string
     {
-        $href = trim(html_entity_decode($link->getAttribute('href'), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $href = trim($link->getAttribute('href'));
         $url = $this->normalizeHref($href);
         if ($url !== '') {
             return $url;
@@ -226,6 +223,9 @@ class GoogleEngine implements EngineInterface
             return '';
         }
 
+        if (str_starts_with($href, '//')) {
+            $href = UrlNormalizer::resultUrl($href, $this->baseUrl);
+        }
         $absolute = str_starts_with($href, 'http://') || str_starts_with($href, 'https://');
         $probe = $absolute ? $href : (str_starts_with($href, '/') ? 'https://www.google.com' . $href : '');
         if ($probe === '') {

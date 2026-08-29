@@ -28,6 +28,19 @@ class UrlNormalizerTest extends TestCase
         $this->assertSame('https://github.com/switon-php/agency', UrlNormalizer::key($href));
     }
 
+    public function testQueryKeysKeepRepeatedValuesAndDistinctNames(): void
+    {
+        $url = 'https://example.com/?tag=php&tag=ai&tag.name=a&tag_name=b';
+        $this->assertSame($url, UrlNormalizer::key('https://example.com/?tag.name=a&tag=php&tag_name=b&tag=ai'));
+        $this->assertNotSame(UrlNormalizer::key($url), UrlNormalizer::key('https://example.com/?tag=ai&tag_name=b'));
+    }
+
+    public function testRedirectDecodesTheWrapperOnlyOnce(): void
+    {
+        $target = 'https://example.org/foo%2Fbar?q=a%26b';
+        $this->assertSame($target, UrlNormalizer::key('//duckduckgo.com/l/?uddg=' . rawurlencode($target)));
+    }
+
     public function testKeepsPortAndDoesNotUnwrapLookalikeDuckDuckGoHosts(): void
     {
         $this->assertSame('https://example.com:8443/a', UrlNormalizer::key('https://example.com:8443/a'));

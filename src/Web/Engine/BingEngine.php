@@ -12,7 +12,6 @@ use Switon\Search\Web\EngineInterface;
 use Switon\Search\Web\UrlNormalizer;
 
 use function count;
-use function html_entity_decode;
 use function libxml_clear_errors;
 use function libxml_use_internal_errors;
 use function max;
@@ -26,8 +25,6 @@ use function str_starts_with;
 use function strtolower;
 use function trim;
 
-use const ENT_HTML5;
-use const ENT_QUOTES;
 use const LIBXML_NOERROR;
 use const LIBXML_NONET;
 use const LIBXML_NOWARNING;
@@ -100,9 +97,9 @@ class BingEngine implements EngineInterface
                 continue;
             }
 
-            $url = trim(html_entity_decode($link->getAttribute('href'), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $url = UrlNormalizer::resultUrl(trim($link->getAttribute('href')), $this->baseUrl);
             $title = UrlNormalizer::collapseWhitespace($link->textContent);
-            if ($url === '' || $title === '' || str_starts_with(strtolower($url), 'javascript:')) {
+            if ($url === '' || $title === '') {
                 continue;
             }
 

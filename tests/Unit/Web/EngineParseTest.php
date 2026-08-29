@@ -17,6 +17,28 @@ use Switon\Testing\TestCase;
 #[CoversClass(ZhihuEngine::class)]
 class EngineParseTest extends TestCase
 {
+    public function testRelativeResultLinksUseTheEngineOriginBeforeInternalFiltering(): void
+    {
+        $bing = $this->make(BingEngine::class)->parse(<<<'HTML'
+<li class="b_algo"><h2><a href="/search?q=related">Internal</a></h2></li>
+<li class="b_algo"><h2><a href="/ck/a?u=abc">Redirect</a></h2></li>
+<li class="b_algo"><h2><a href="//docs.example.net/faq">Direct</a></h2></li>
+HTML, 5);
+        $this->assertSame(
+            ['https://www.bing.com/ck/a?u=abc', 'https://docs.example.net/faq'],
+            array_column($bing, 'url'),
+        );
+
+        $baidu = $this->make(BaiduEngine::class)->parse(
+            '<div class="c-container"><h3><a href="/link?url=abc">Link</a></h3></div>',
+            1,
+        );
+        $this->assertSame(['https://www.baidu.com/link?url=abc'], array_column($baidu, 'url'));
+
+        $google = $this->make(GoogleEngine::class)->parse('<a href="//example.net/doc"><h3>Doc</h3></a>', 1);
+        $this->assertSame(['https://example.net/doc'], array_column($google, 'url'));
+    }
+
     public function testBingParseResultsExtractsOrganicLinks(): void
     {
         $results = $this->make(BingEngine::class)->parse(<<<'HTML'
@@ -165,6 +187,16 @@ HTML, 5);
 </body></html>
 HTML, 5);
         $this->assertSame(['https://example.com/a'], array_column($google, 'url'));
+    }
+
+    public function testZhihuPreservesLongNumericIdsInPublicUrls(): void
+    {
+        $rows = $this->make(ZhihuEngine::class)->parse(
+            '{"data":[{"type":"article","id":123456789012345678901,"title":"Example"}]}',
+            1,
+        );
+
+        $this->assertSame(['https://zhuanlan.zhihu.com/p/123456789012345678901'], array_column($rows, 'url'));
     }
 
     public function testZhihuFallsBackToHighlightAndApiUrls(): void
